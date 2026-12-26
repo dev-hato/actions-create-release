@@ -1,6 +1,5 @@
 import type { context } from "@actions/github";
 import type { GitHub } from "@actions/github/lib/utils";
-import { RequestError } from "@octokit/request-error";
 
 function nextTag(latestTag: string, labels: string[]): string {
   const [major, minor, patch] = latestTag.split(".");
@@ -22,7 +21,13 @@ async function latestReleaseTag(
     const { data } = await github.rest.repos.getLatestRelease(repo);
     return data.tag_name;
   } catch (error) {
-    if (error instanceof RequestError && error.status === 404) {
+    // github-script bundles its own copy of Octokit's RequestError.
+    if (
+      typeof error === "object" &&
+      error !== null &&
+      "status" in error &&
+      error.status === 404
+    ) {
       return "v0.0.0";
     }
     throw error;

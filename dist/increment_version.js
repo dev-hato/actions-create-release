@@ -23,47 +23,6 @@ __export(increment_version_exports, {
   script: () => script
 });
 module.exports = __toCommonJS(increment_version_exports);
-
-// node_modules/@octokit/request-error/dist-src/index.js
-var RequestError = class extends Error {
-  name;
-  /**
-   * http status code
-   */
-  status;
-  /**
-   * Request options that lead to the error.
-   */
-  request;
-  /**
-   * Response object if a response was received
-   */
-  response;
-  constructor(message, statusCode, options) {
-    super(message, { cause: options.cause });
-    this.name = "HttpError";
-    this.status = Number.parseInt(statusCode);
-    if (Number.isNaN(this.status)) {
-      this.status = 0;
-    }
-    if ("response" in options) {
-      this.response = options.response;
-    }
-    const requestCopy = Object.assign({}, options.request);
-    if (options.request.headers.authorization) {
-      requestCopy.headers = Object.assign({}, options.request.headers, {
-        authorization: options.request.headers.authorization.replace(
-          /(?<! ) .*$/,
-          " [REDACTED]"
-        )
-      });
-    }
-    requestCopy.url = requestCopy.url.replace(/\bclient_secret=\w+/g, "client_secret=[REDACTED]").replace(/\baccess_token=\w+/g, "access_token=[REDACTED]");
-    this.request = requestCopy;
-  }
-};
-
-// src/increment_version.ts
 function nextTag(latestTag, labels) {
   const [major, minor, patch] = latestTag.split(".");
   if (labels.includes("major release")) {
@@ -80,7 +39,7 @@ async function latestReleaseTag(github, repo) {
     const { data } = await github.rest.repos.getLatestRelease(repo);
     return data.tag_name;
   } catch (error) {
-    if (error instanceof RequestError && error.status === 404) {
+    if (typeof error === "object" && error !== null && "status" in error && error.status === 404) {
       return "v0.0.0";
     }
     throw error;
@@ -108,8 +67,3 @@ async function script(github, ctx) {
 0 && (module.exports = {
   script
 });
-/*! Bundled license information:
-
-@octokit/request-error/dist-src/index.js:
-  (* v8 ignore else -- @preserve -- Bug with vitest coverage where it sees an else branch that doesn't exist *)
-*/

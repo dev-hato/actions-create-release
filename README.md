@@ -14,10 +14,15 @@
 | どちらもない       | `v1.2.4`     |
 
 `github.sha`に関連するすべてのPRを調べ、表の上から順に判定します。該当するPRがない場合もパッチ版を上げます。
-最新リリースの取得時に404を`RequestError`として検出すると、`v0.0.0`を基準にします。
+
+最新リリースの取得時に404が返った場合は、`v0.0.0`を基準に同じルールで採番します。
+たとえば、初回のリリースで関連するPRがなければ`v0.0.1`です。
+403など、それ以外のエラーでは処理を中止します。
 
 ## 使い方
 
+[リリース一覧](https://github.com/dev-hato/actions-create-release/releases)で使うバージョンを選びます。
+`COMMIT_SHA`にはタグが指す40桁のコミットSHAを、`vX.Y.Z`にはタグ名を指定してください。
 この例では`main`へのプッシュごとに公開します。
 特定のファイルを変更したときだけ公開する場合は、[このリポジトリの例](.github/workflows/create-release.yml)のように`paths`を指定します。
 
@@ -34,7 +39,7 @@ jobs:
   release:
     runs-on: ubuntu-latest
     steps:
-      - uses: dev-hato/actions-create-release@c133eca28656c865095cec86897ae96238a4bbfb # v0.0.60
+      - uses: dev-hato/actions-create-release@COMMIT_SHA # vX.Y.Z
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
 ```
@@ -48,4 +53,4 @@ jobs:
 [アクション定義](action.yml)は`dist/`のコードを実行します。
 TypeScriptを変更したら、[ビルドスクリプト](scripts/update_dist/update_dist/build.sh)で配布ファイルを再生成してください。
 
-`node --test`で配布ファイルのラベル判定と採番を検証できます。
+ビルド後に`node --test`を実行すると、配布ファイルのラベル判定と採番、APIエラー時の挙動を検証できます。

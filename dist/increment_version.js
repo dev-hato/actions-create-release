@@ -33,17 +33,33 @@ function nextTag(latestTag, labels) {
   }
   return [major, minor, Number(patch) + 1].join(".");
 }
+function isNotFound(error) {
+  return typeof error === "object" && error !== null && "status" in error && error.status === 404;
+}
 async function latestReleaseTag(github, repo) {
   console.log("call repos.getLatestRelease:", repo);
   try {
     const { data } = await github.rest.repos.getLatestRelease(repo);
     return data.tag_name;
   } catch (error) {
-    if (typeof error === "object" && error !== null && "status" in error && error.status === 404) {
+    if (isNotFound(error)) {
       return "v0.0.0";
     }
     throw error;
   }
+}
+async function assertTagAvailable(github, repo, tag) {
+  try {
+    await github.rest.git.getRef({ ...repo, ref: `tags/${tag}` });
+  } catch (error) {
+    if (isNotFound(error)) {
+      return;
+    }
+    throw error;
+  }
+  throw new Error(
+    `Tag ${tag} already exists. Refusing to reuse it for a release.`
+  );
 }
 async function script(github, ctx) {
   const commit_sha = process.env.SHA;
@@ -61,7 +77,9 @@ async function script(github, ctx) {
   const labels = pulls.flatMap(
     (pull) => pull.labels.map((label) => label.name)
   );
-  return nextTag(latest, labels);
+  const tag = nextTag(latest, labels);
+  await assertTagAvailable(github, { owner, repo }, tag);
+  return tag;
 }
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {

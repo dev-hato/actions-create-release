@@ -12,6 +12,16 @@ function nextTag(latestTag: string, labels: string[]): string {
   return [major, minor, Number(patch) + 1].join(".");
 }
 
+function isNotFound(error: unknown): boolean {
+  // github-script bundles its own copy of Octokit's RequestError.
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "status" in error &&
+    error.status === 404
+  );
+}
+
 async function latestReleaseTag(
   github: InstanceType<typeof GitHub>,
   repo: typeof context.repo,
@@ -21,17 +31,30 @@ async function latestReleaseTag(
     const { data } = await github.rest.repos.getLatestRelease(repo);
     return data.tag_name;
   } catch (error) {
-    // github-script bundles its own copy of Octokit's RequestError.
-    if (
-      typeof error === "object" &&
-      error !== null &&
-      "status" in error &&
-      error.status === 404
-    ) {
+    if (isNotFound(error)) {
       return "v0.0.0";
     }
     throw error;
   }
+}
+
+async function assertTagAvailable(
+  github: InstanceType<typeof GitHub>,
+  repo: typeof context.repo,
+  tag: string,
+): Promise<void> {
+  // createRelease ignores target_commitish when the tag already exists.
+  try {
+    await github.rest.git.getRef({ ...repo, ref: `tags/${tag}` });
+  } catch (error) {
+    if (isNotFound(error)) {
+      return;
+    }
+    throw error;
+  }
+  throw new Error(
+    `Tag ${tag} already exists. Refusing to reuse it for a release.`,
+  );
 }
 
 export async function script(
@@ -54,5 +77,7 @@ export async function script(
   const labels = pulls.flatMap((pull) =>
     pull.labels.map((label) => label.name),
   );
-  return nextTag(latest, labels);
+  const tag = nextTag(latest, labels);
+  await assertTagAvailable(github, { owner, repo }, tag);
+  return tag;
 }

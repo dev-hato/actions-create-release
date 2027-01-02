@@ -8,6 +8,7 @@ process.env.SHA = "commit";
 
 async function increment({
   latestStatus = 200,
+  latestTag = "v1.2.9",
   labelNames = [],
   existingTag,
   tagStatus = 404,
@@ -19,7 +20,7 @@ async function increment({
         assert.equal(method, "GET");
         const pathname = decodeURIComponent(new URL(url).pathname);
         if (pathname === "/repos/org/example/releases/latest") {
-          const body = latestStatus === 200 ? { tag_name: "v1.2.9" } : {};
+          const body = latestStatus === 200 ? { tag_name: latestTag } : {};
           return Response.json(body, { status: latestStatus });
         }
         if (pathname === "/repos/org/example/commits/commit/pulls") {
@@ -86,4 +87,17 @@ test("the tag check uses the version selected by the PR labels", async () => {
 
 test("a forbidden tag lookup fails", async () => {
   await assert.rejects(increment({ tagStatus: 403 }), { status: 403 });
+});
+
+test("unprefixed tags stay unprefixed for every release type", async () => {
+  const latestTag = "1.2.9";
+  assert.equal(
+    await increment({ latestTag, labelNames: ["major release"] }),
+    "2.0.0",
+  );
+  assert.equal(
+    await increment({ latestTag, labelNames: ["minor release"] }),
+    "1.3.0",
+  );
+  assert.equal(await increment({ latestTag }), "1.2.10");
 });

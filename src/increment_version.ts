@@ -4,7 +4,8 @@ import type { GitHub } from "@actions/github/lib/utils";
 function nextTag(latestTag: string, labels: string[]): string {
   const [major, minor, patch] = latestTag.split(".");
   if (labels.includes("major release")) {
-    return `v${Number(major.replace("v", "")) + 1}.0.0`;
+    const prefix = major.startsWith("v") ? "v" : "";
+    return `${prefix}${Number(major.slice(prefix.length)) + 1}.0.0`;
   }
   if (labels.includes("minor release")) {
     return `${major}.${Number(minor) + 1}.0`;
@@ -12,17 +13,21 @@ function nextTag(latestTag: string, labels: string[]): string {
   return [major, minor, Number(patch) + 1].join(".");
 }
 
-function ignoreNotFound(error: unknown): undefined {
-  // github-script bundles its own copy of Octokit's RequestError.
-  if (
-    typeof error === "object" &&
-    error !== null &&
-    "status" in error &&
-    error.status === 404
-  ) {
-    return undefined;
+async function missingOn404<T>(request: Promise<T>): Promise<T | undefined> {
+  try {
+    return await request;
+  } catch (error) {
+    // github-script bundles its own copy of Octokit's RequestError.
+    if (
+      typeof error === "object" &&
+      error !== null &&
+      "status" in error &&
+      error.status === 404
+    ) {
+      return undefined;
+    }
+    throw error;
   }
-  throw error;
 }
 
 export async function script(
@@ -36,9 +41,7 @@ export async function script(
 
   const { repo } = ctx;
   console.log("call repos.getLatestRelease:", repo);
-  const latest = await github.rest.repos
-    .getLatestRelease(repo)
-    .catch(ignoreNotFound);
+  const latest = await missingOn404(github.rest.repos.getLatestRelease(repo));
 
   const params = { ...repo, commit_sha };
   console.log("call repos.listPullRequestsAssociatedWithCommit:", params);
@@ -55,9 +58,9 @@ export async function script(
   );
 
   // createRelease ignores target_commitish when the tag already exists.
-  const existing = await github.rest.git
-    .getRef({ ...repo, ref: `tags/${tag}` })
-    .catch(ignoreNotFound);
+  const existing = await missingOn404(
+    github.rest.git.getRef({ ...repo, ref: `tags/${tag}` }),
+  );
   if (existing !== undefined) {
     throw new Error(
       `Tag ${tag} already exists. Refusing to reuse it for a release.`,

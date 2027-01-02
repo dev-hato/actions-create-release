@@ -26,18 +26,23 @@ module.exports = __toCommonJS(increment_version_exports);
 function nextTag(latestTag, labels) {
   const [major, minor, patch] = latestTag.split(".");
   if (labels.includes("major release")) {
-    return `v${Number(major.replace("v", "")) + 1}.0.0`;
+    const prefix = major.startsWith("v") ? "v" : "";
+    return `${prefix}${Number(major.slice(prefix.length)) + 1}.0.0`;
   }
   if (labels.includes("minor release")) {
     return `${major}.${Number(minor) + 1}.0`;
   }
   return [major, minor, Number(patch) + 1].join(".");
 }
-function ignoreNotFound(error) {
-  if (typeof error === "object" && error !== null && "status" in error && error.status === 404) {
-    return void 0;
+async function missingOn404(request) {
+  try {
+    return await request;
+  } catch (error) {
+    if (typeof error === "object" && error !== null && "status" in error && error.status === 404) {
+      return void 0;
+    }
+    throw error;
   }
-  throw error;
 }
 async function script(github, ctx) {
   const commit_sha = process.env.SHA;
@@ -46,7 +51,7 @@ async function script(github, ctx) {
   }
   const { repo } = ctx;
   console.log("call repos.getLatestRelease:", repo);
-  const latest = await github.rest.repos.getLatestRelease(repo).catch(ignoreNotFound);
+  const latest = await missingOn404(github.rest.repos.getLatestRelease(repo));
   const params = { ...repo, commit_sha };
   console.log("call repos.listPullRequestsAssociatedWithCommit:", params);
   const pulls = await github.paginate(
@@ -60,7 +65,9 @@ async function script(github, ctx) {
     latest === void 0 ? "v0.0.0" : latest.data.tag_name,
     labels
   );
-  const existing = await github.rest.git.getRef({ ...repo, ref: `tags/${tag}` }).catch(ignoreNotFound);
+  const existing = await missingOn404(
+    github.rest.git.getRef({ ...repo, ref: `tags/${tag}` })
+  );
   if (existing !== void 0) {
     throw new Error(
       `Tag ${tag} already exists. Refusing to reuse it for a release.`

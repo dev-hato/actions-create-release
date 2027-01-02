@@ -6,6 +6,7 @@
 
 [バージョン計算](src/increment_version.ts)の基準は、GitHubが最新リリースとして返すタグです。
 タグには`v1.2.3`のようにメジャー、マイナー、パッチの3要素が必要です。
+最新のタグに`v`が付いていない場合は、次のタグにも`v`を付けません。
 
 | 関連するPRのラベル | `v1.2.3`の次 |
 | ------------------ | ------------ |
@@ -49,10 +50,6 @@ jobs:
 
 [リリース作成](src/create_release.ts)では`GITHUB_REF`を`target_commitish`に渡します。
 同じブランチで複数の実行が重なると、同じバージョンを計算することがあります。
-
-デフォルトブランチと比べて対象コミットに`.github/workflows/`配下のファイルの追加や変更がある場合は、[ワークフローの変更権限](https://docs.github.com/en/rest/releases/releases#create-a-release)が必要です。
-`GITHUB_TOKEN`にはこの権限を付与できません。
-たとえば、Workflowsの書き込み権限も持つGitHub Appのインストールトークンを使ってください。
 
 ## 開発
 

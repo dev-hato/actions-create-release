@@ -1,65 +1,70 @@
 import type { context } from "@actions/github";
 import type { GitHub } from "@actions/github/lib/utils";
-import type { PaginatingEndpoints } from "@octokit/plugin-paginate-rest";
-import type { RestEndpointMethodTypes } from "@octokit/plugin-rest-endpoint-methods";
-import { RequestError } from "@octokit/request-error";
+
+function nextTag(latestTag: string, labels: string[]): string {
+  const [major, minor, patch] = latestTag.split(".");
+  if (labels.includes("major release")) {
+    const prefix = major.startsWith("v") ? "v" : "";
+    return `${prefix}${Number(major.slice(prefix.length)) + 1}.0.0`;
+  }
+  if (labels.includes("minor release")) {
+    return `${major}.${Number(minor) + 1}.0`;
+  }
+  return [major, minor, Number(patch) + 1].join(".");
+}
+
+async function missingOn404<T>(request: Promise<T>): Promise<T | undefined> {
+  try {
+    return await request;
+  } catch (error) {
+    // github-script bundles its own copy of Octokit's RequestError.
+    if (
+      typeof error === "object" &&
+      error !== null &&
+      "status" in error &&
+      error.status === 404
+    ) {
+      return undefined;
+    }
+    throw error;
+  }
+}
 
 export async function script(
   github: InstanceType<typeof GitHub>,
   ctx: typeof context,
 ): Promise<string> {
   const commit_sha = process.env.SHA;
-
   if (commit_sha === undefined) {
     throw new Error("SHA must set.");
   }
 
-  let latestReleaseVersion = "";
+  const { repo } = ctx;
+  console.log("call repos.getLatestRelease:", repo);
+  const latest = await missingOn404(github.rest.repos.getLatestRelease(repo));
 
-  try {
-    const getLatestReleaseParams: RestEndpointMethodTypes["repos"]["getLatestRelease"]["parameters"] =
-      {
-        owner: ctx.repo.owner,
-        repo: ctx.repo.repo,
-      };
-    console.log("call repos.getLatestRelease:", getLatestReleaseParams);
-    const latestRelease: RestEndpointMethodTypes["repos"]["getLatestRelease"]["response"] =
-      await github.rest.repos.getLatestRelease(getLatestReleaseParams);
-    latestReleaseVersion = latestRelease.data.tag_name;
-  } catch (e) {
-    if (e instanceof RequestError && e.status === 404) {
-      latestReleaseVersion = "v0.0.0";
-    } else {
-      throw e;
-    }
-  }
-
-  const listPullRequestsAssociatedWithCommitParams: RestEndpointMethodTypes["repos"]["listPullRequestsAssociatedWithCommit"]["parameters"] =
-    {
-      owner: ctx.repo.owner,
-      repo: ctx.repo.repo,
-      commit_sha,
-    };
-  console.log(
-    "call repos.listPullRequestsAssociatedWithCommit:",
-    listPullRequestsAssociatedWithCommitParams,
+  const params = { ...repo, commit_sha };
+  console.log("call repos.listPullRequestsAssociatedWithCommit:", params);
+  const pulls = await github.paginate(
+    github.rest.repos.listPullRequestsAssociatedWithCommit,
+    params,
   );
-  const pulls: PaginatingEndpoints["GET /repos/{owner}/{repo}/commits/{commit_sha}/pulls"]["response"]["data"] =
-    await github.paginate(
-      github.rest.repos.listPullRequestsAssociatedWithCommit,
-      listPullRequestsAssociatedWithCommitParams,
+  const labels = pulls.flatMap((pull) =>
+    pull.labels.map((label) => label.name),
+  );
+  const tag = nextTag(
+    latest === undefined ? "v0.0.0" : latest.data.tag_name,
+    labels,
+  );
+
+  // createRelease ignores target_commitish when the tag already exists.
+  const existing = await missingOn404(
+    github.rest.git.getRef({ ...repo, ref: `tags/${tag}` }),
+  );
+  if (existing !== undefined) {
+    throw new Error(
+      `Tag ${tag} already exists. Refusing to reuse it for a release.`,
     );
-  const labels = pulls.flatMap((p) => p.labels.map((l) => l.name));
-  const tagNames = latestReleaseVersion.split(".");
-  let version: string[];
-
-  if (labels.includes("major release")) {
-    version = [`v${Number(tagNames[0].replace("v", "")) + 1}`, "0", "0"];
-  } else if (labels.includes("minor release")) {
-    version = [tagNames[0], String(Number(tagNames[1]) + 1), "0"];
-  } else {
-    version = [tagNames[0], tagNames[1], String(Number(tagNames[2]) + 1)];
   }
-
-  return version.join(".");
+  return tag;
 }

@@ -23,99 +23,59 @@ __export(increment_version_exports, {
   script: () => script
 });
 module.exports = __toCommonJS(increment_version_exports);
-
-// node_modules/@octokit/request-error/dist-src/index.js
-var RequestError = class extends Error {
-  name;
-  /**
-   * http status code
-   */
-  status;
-  /**
-   * Request options that lead to the error.
-   */
-  request;
-  /**
-   * Response object if a response was received
-   */
-  response;
-  constructor(message, statusCode, options) {
-    super(message, { cause: options.cause });
-    this.name = "HttpError";
-    this.status = Number.parseInt(statusCode);
-    if (Number.isNaN(this.status)) {
-      this.status = 0;
-    }
-    if ("response" in options) {
-      this.response = options.response;
-    }
-    const requestCopy = Object.assign({}, options.request);
-    if (options.request.headers.authorization) {
-      requestCopy.headers = Object.assign({}, options.request.headers, {
-        authorization: options.request.headers.authorization.replace(
-          /(?<! ) .*$/,
-          " [REDACTED]"
-        )
-      });
-    }
-    requestCopy.url = requestCopy.url.replace(/\bclient_secret=\w+/g, "client_secret=[REDACTED]").replace(/\baccess_token=\w+/g, "access_token=[REDACTED]");
-    this.request = requestCopy;
+function nextTag(latestTag, labels) {
+  const [major, minor, patch] = latestTag.split(".");
+  if (labels.includes("major release")) {
+    const prefix = major.startsWith("v") ? "v" : "";
+    return `${prefix}${Number(major.slice(prefix.length)) + 1}.0.0`;
   }
-};
-
-// src/increment_version.ts
+  if (labels.includes("minor release")) {
+    return `${major}.${Number(minor) + 1}.0`;
+  }
+  return [major, minor, Number(patch) + 1].join(".");
+}
+async function missingOn404(request) {
+  try {
+    return await request;
+  } catch (error) {
+    if (typeof error === "object" && error !== null && "status" in error && error.status === 404) {
+      return void 0;
+    }
+    throw error;
+  }
+}
 async function script(github, ctx) {
   const commit_sha = process.env.SHA;
   if (commit_sha === void 0) {
     throw new Error("SHA must set.");
   }
-  let latestReleaseVersion = "";
-  try {
-    const getLatestReleaseParams = {
-      owner: ctx.repo.owner,
-      repo: ctx.repo.repo
-    };
-    console.log("call repos.getLatestRelease:", getLatestReleaseParams);
-    const latestRelease = await github.rest.repos.getLatestRelease(getLatestReleaseParams);
-    latestReleaseVersion = latestRelease.data.tag_name;
-  } catch (e) {
-    if (e instanceof RequestError && e.status === 404) {
-      latestReleaseVersion = "v0.0.0";
-    } else {
-      throw e;
-    }
-  }
-  const listPullRequestsAssociatedWithCommitParams = {
-    owner: ctx.repo.owner,
-    repo: ctx.repo.repo,
-    commit_sha
-  };
-  console.log(
-    "call repos.listPullRequestsAssociatedWithCommit:",
-    listPullRequestsAssociatedWithCommitParams
-  );
+  const { repo } = ctx;
+  console.log("call repos.getLatestRelease:", repo);
+  const latest = await missingOn404(github.rest.repos.getLatestRelease(repo));
+  const params = { ...repo, commit_sha };
+  console.log("call repos.listPullRequestsAssociatedWithCommit:", params);
   const pulls = await github.paginate(
     github.rest.repos.listPullRequestsAssociatedWithCommit,
-    listPullRequestsAssociatedWithCommitParams
+    params
   );
-  const labels = pulls.flatMap((p) => p.labels.map((l) => l.name));
-  const tagNames = latestReleaseVersion.split(".");
-  let version;
-  if (labels.includes("major release")) {
-    version = [`v${Number(tagNames[0].replace("v", "")) + 1}`, "0", "0"];
-  } else if (labels.includes("minor release")) {
-    version = [tagNames[0], String(Number(tagNames[1]) + 1), "0"];
-  } else {
-    version = [tagNames[0], tagNames[1], String(Number(tagNames[2]) + 1)];
+  const labels = pulls.flatMap(
+    (pull) => pull.labels.map((label) => label.name)
+  );
+  const tag = nextTag(
+    latest === void 0 ? "v0.0.0" : latest.data.tag_name,
+    labels
+  );
+  const existing = await missingOn404(
+    github.rest.git.getRef({ ...repo, ref: `tags/${tag}` })
+  );
+  if (existing !== void 0) {
+    throw new Error(
+      `Tag ${tag} already exists. Refusing to reuse it for a release.`
+    );
   }
-  return version.join(".");
+  return tag;
 }
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {
   script
 });
-/*! Bundled license information:
-
-@octokit/request-error/dist-src/index.js:
-  (* v8 ignore else -- @preserve -- Bug with vitest coverage where it sees an else branch that doesn't exist *)
-*/
